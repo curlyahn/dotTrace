@@ -53,7 +53,7 @@ interface PointDao {
     @Insert
     suspend fun insertAll(points: List<PointEntity>)
 
-    @Query("SELECT time FROM points WHERE time >= :from AND time <= :to ORDER BY time")
+    @Query("SELECT time FROM points WHERE time >= :from AND time <= :to AND time NOT IN (SELECT time FROM hidden_points) ORDER BY time")
     suspend fun timesBetween(from: Long, to: Long): List<Long>
 
     @Query("SELECT COUNT(*) FROM points WHERE source = :source")
@@ -62,32 +62,40 @@ interface PointDao {
     @Query("DELETE FROM points WHERE source = :source")
     suspend fun deleteBySource(source: Int): Int
 
-    @Query("SELECT * FROM points WHERE time >= :from AND time < :to ORDER BY time")
+    @Query("SELECT * FROM points WHERE time >= :from AND time < :to AND time NOT IN (SELECT time FROM hidden_points) ORDER BY time")
     fun observeBetween(from: Long, to: Long): Flow<List<PointEntity>>
 
-    @Query("SELECT * FROM points WHERE time >= :from AND time < :to ORDER BY time")
+    @Query("SELECT * FROM points WHERE time >= :from AND time < :to AND time NOT IN (SELECT time FROM hidden_points) ORDER BY time")
     suspend fun between(from: Long, to: Long): List<PointEntity>
 
-    @Query("SELECT * FROM points ORDER BY time DESC LIMIT 1")
+    @Query("SELECT * FROM points WHERE time NOT IN (SELECT time FROM hidden_points) ORDER BY time DESC LIMIT 1")
     fun observeLatest(): Flow<PointEntity?>
 
     @Query("SELECT COUNT(*) FROM points")
     fun observeCount(): Flow<Int>
 
-    @Query("SELECT COUNT(*) FROM points WHERE time >= :from AND time < :to")
+    @Query("SELECT COUNT(*) FROM points WHERE time >= :from AND time < :to AND time NOT IN (SELECT time FROM hidden_points)")
     suspend fun countBetween(from: Long, to: Long): Int
 
     /** 이 시각 이전의 마지막 기록 시각 (기록 있는 날로 건너뛰기) */
-    @Query("SELECT MAX(time) FROM points WHERE time < :t")
+    @Query("SELECT MAX(time) FROM points WHERE time < :t AND time NOT IN (SELECT time FROM hidden_points)")
     suspend fun lastBefore(t: Long): Long?
 
     /** 이 시각 이후의 첫 기록 시각 */
-    @Query("SELECT MIN(time) FROM points WHERE time >= :t")
+    @Query("SELECT MIN(time) FROM points WHERE time >= :t AND time NOT IN (SELECT time FROM hidden_points)")
     suspend fun firstFrom(t: Long): Long?
 
     @Query("DELETE FROM points WHERE time >= :from AND time < :to")
     suspend fun deleteBetween(from: Long, to: Long): Int
+
+    /** 튄 점을 숨긴다 (기록 자체는 지우지 않고, 화면·거리·이동 판단에서만 뺀다) */
+    @Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE)
+    suspend fun hide(items: List<HiddenPointEntity>)
 }
+
+/** 튀어서 숨긴 기록 점 (시각으로 가리킨다). 원래 기록은 points 표에 그대로 있다. */
+@Entity(tableName = "hidden_points")
+data class HiddenPointEntity(@PrimaryKey val time: Long)
 
 /** 사용자가 등록한 장소: 집, 회사, 자주 가는 곳(최대 10개) */
 @Entity(tableName = "places")
@@ -387,8 +395,8 @@ interface AnalysisDao {
 }
 
 @Database(
-    entities = [PointEntity::class, PlaceEntity::class, OverrideEntity::class, ModeRuleEntity::class, PoiNameEntity::class, DayCacheEntity::class, ModeSpanEntity::class, ParkingEntity::class, FloorCalibEntity::class, FrozenDayEntity::class],
-    version = 13,
+    entities = [PointEntity::class, PlaceEntity::class, OverrideEntity::class, ModeRuleEntity::class, PoiNameEntity::class, DayCacheEntity::class, ModeSpanEntity::class, ParkingEntity::class, FloorCalibEntity::class, FrozenDayEntity::class, HiddenPointEntity::class],
+    version = 14,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -401,7 +409,7 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "dottrace.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
                 .build()
                 .also { instance = it }
         }
@@ -536,6 +544,13 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE parkings ADD COLUMN exitHpa REAL")
                 db.execSQL("ALTER TABLE parkings ADD COLUMN floorExit INTEGER")
                 db.execSQL("ALTER TABLE parkings ADD COLUMN wifiScanned INTEGER")
+            }
+        }
+
+        /** 튄 위치 점 숨기기 (기존 기록·고정본은 그대로 둔다) */
+        private val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `hidden_points` (`time` INTEGER NOT NULL, PRIMARY KEY(`time`))")
             }
         }
     }

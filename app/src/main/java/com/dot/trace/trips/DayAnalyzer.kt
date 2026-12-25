@@ -312,7 +312,7 @@ class DayStore(private val db: AppDatabase) {
         db.analysis().cached(key)?.takeIf { it.pointCount == count && it.lastTime == last }?.let { c ->
             decode(c.data)?.let { return it }
         }
-        val segs = TripClassifier.classify(PathCleaner.clean(pd.between(from, to)))
+        val segs = TripClassifier.classify(PathCleaner.cleanFor(day, pd.between(from, to)))
         db.analysis().putCache(DayCacheEntity(key, count, last, encode(segs)))
         return segs
     }
@@ -360,7 +360,7 @@ class DayStore(private val db: AppDatabase) {
 
     companion object {
         /** 분석 저장(캐시) 형식: 판단 기준이 바뀌면 올려서 다시 분석 (오늘 기록에만 영향) */
-        const val CACHE_TAG = "v6"
+        const val CACHE_TAG = "v7"
         /**
          * 고정본 형식. ⚠️ 지난 기록 고정본은 절대 버리지 않는다:
          * 형식을 바꾸더라도 예전 태그도 계속 읽을 수 있게 FROZEN_TAGS에 남겨 둘 것.

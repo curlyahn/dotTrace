@@ -5,6 +5,7 @@ import com.dot.trace.data.PointEntity
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import java.time.LocalDate
 
 /**
  * 튀는 위치 걸러내기.
@@ -22,7 +23,64 @@ object PathCleaner {
     /** 사람·차가 낼 수 없는 속도 (km/h) */
     private const val IMPOSSIBLE_KMH = 250.0
 
-    fun clean(points: List<PointEntity>): List<PointEntity> {
+    /**
+     * 먼 거리 튐 걸러내기(v2)를 쓰기 시작하는 날. 이 날짜 이후 기록에만 적용한다.
+     * (지난 날짜의 기록은 기준이 바뀌어도 그대로 두기 위해)
+     */
+    val FAR_FROM: LocalDate = LocalDate.of(2026, 12, 25)
+
+    /** 비행기보다 빠른 속도 (km/h): 비행 중 위치가 몇 시간 끊겼다 잡힌 뒤 엉뚱한 대륙에 찍힌 점을 가려낸다 */
+    private const val FAR_IMPOSSIBLE_KMH = 1300.0
+    /** 이보다 가까운 거리는 시간 오차 때문에 속도가 커 보일 수 있어 판단하지 않는다 */
+    private const val FAR_MIN_DIST_M = 50_000.0
+    /** 어느 쪽 위치가 맞는지 정할 때 뒤따르는 점을 이만큼까지 본다 */
+    private const val FAR_LOOKAHEAD = 5
+
+    /** 날짜에 맞는 기준으로 걸러낸다: FAR_FROM 이후 날짜에만 먼 거리 튐 걸러내기를 더한다 */
+    fun cleanFor(day: LocalDate, points: List<PointEntity>): List<PointEntity> =
+        clean(points, far = !day.isBefore(FAR_FROM))
+
+    fun clean(points: List<PointEntity>, far: Boolean = false): List<PointEntity> {
+        val src = if (far) {
+            val bad = farOutlierTimes(points)
+            if (bad.isEmpty()) points else points.filter { it.time !in bad }
+        } else points
+        return cleanClose(src)
+    }
+
+    /**
+     * 앞 점에서 갈 수 없는 속도(비행기보다 빠름)로 멀리 떨어져 찍힌 점의 시각들.
+     * 시간 간격이 아무리 길어도 본다. 뒤따르는 점들이 앞 점 쪽에 이어지면 그 점은 튄 것이고,
+     * 마지막 점이라 확인할 뒤가 없어도 튄 것으로 본다. 뒤따르는 점들이 그 점 쪽으로 이어지면 진짜 이동으로 본다.
+     */
+    fun farOutlierTimes(points: List<PointEntity>): Set<Long> {
+        if (points.size < 2) return emptySet()
+        val sorted = points.sortedBy { it.time }
+        val bad = HashSet<Long>()
+        var anchor = sorted.first()
+        for (i in 1 until sorted.size) {
+            val p = sorted[i]
+            if (!impossible(anchor, p)) { anchor = p; continue }
+            var supportAnchor = 0
+            var supportP = 0
+            var j = i + 1
+            while (j < sorted.size && j <= i + FAR_LOOKAHEAD) {
+                val q = sorted[j]
+                if (!impossible(anchor, q)) supportAnchor++ else if (!impossible(p, q)) supportP++
+                j++
+            }
+            if (supportAnchor >= supportP) bad += p.time else anchor = p
+        }
+        return bad
+    }
+
+    private fun impossible(a: PointEntity, b: PointEntity): Boolean {
+        val d = Geo.distance(a.lat, a.lng, b.lat, b.lng).toDouble()
+        if (d < FAR_MIN_DIST_M) return false
+        return kmh(d, abs(b.time - a.time).coerceAtLeast(1_000L)) > FAR_IMPOSSIBLE_KMH
+    }
+
+    private fun cleanClose(points: List<PointEntity>): List<PointEntity> {
         if (points.size < 3) return points
         var cur = points
         // 튄 점이 연달아 있을 수 있어 몇 번 반복한다

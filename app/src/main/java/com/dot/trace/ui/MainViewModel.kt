@@ -72,7 +72,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 선택한 날짜의 기록 (자정~자정, 휴대폰 시간대 기준). 어느 날짜의 목록인지 함께 담는다. */
     val day: StateFlow<DayPoints> = _date
-        .flatMapLatest { d -> dao.observeBetween(startOf(d), startOf(d.plusDays(1))).map { DayPoints(d, com.dot.trace.trips.PathCleaner.clean(it)) } }
+        .flatMapLatest { d -> dao.observeBetween(startOf(d), startOf(d.plusDays(1))).map { DayPoints(d, com.dot.trace.trips.PathCleaner.cleanFor(d, it)) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DayPoints(null, emptyList()))
 
     private val analysis = app.db.analysis()
@@ -227,8 +227,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         app.prefs.setFlag("relearn_v1")
     }
 
+    /**
+     * 비행 뒤 엉뚱한 대륙(예: 페루)에 찍힌 점을 숨긴다. 2026-12-24~25 기록에 한 번만.
+     * 사용자가 요청한 이 기록의 수정이며, 다른 날짜의 기록은 건드리지 않는다.
+     */
+    private suspend fun hideFarJumpsOnce() = withContext(Dispatchers.IO) {
+        if (app.prefs.flag("far_jump_1224")) return@withContext
+        val from = startOf(LocalDate.of(2026, 12, 23))
+        val to = startOf(LocalDate.of(2026, 12, 27))
+        val pts = dao.between(from, to).filter { it.source == PointEntity.SOURCE_DOTTRACE }
+        val bad = com.dot.trace.trips.PathCleaner.farOutlierTimes(pts)
+        if (bad.isNotEmpty()) dao.hide(bad.map { com.dot.trace.data.HiddenPointEntity(it) })
+        app.prefs.setFlag("far_jump_1224")
+    }
+
     init {
         viewModelScope.launch { runCatching { relearnFromPastCorrections() } }
+        viewModelScope.launch { runCatching { hideFarJumpsOnce() } }
     }
 
     // ── 지도에서 탑승(A) → 하차(B) ──
