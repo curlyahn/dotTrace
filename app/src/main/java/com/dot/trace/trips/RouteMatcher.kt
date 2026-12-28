@@ -74,6 +74,7 @@ object RouteMatcher {
         TransportMode.Bus, TransportMode.Car -> kmh >= 10
         TransportMode.Subway, TransportMode.Train -> kmh >= 15
         TransportMode.Flight -> kmh >= 150
+        TransportMode.Ship -> kmh >= 5
         TransportMode.Unknown -> true
     }
 

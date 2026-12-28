@@ -8,6 +8,7 @@ import androidx.compose.material.icons.rounded.DirectionsBus
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.DirectionsSubway
 import androidx.compose.material.icons.rounded.DirectionsWalk
+import androidx.compose.material.icons.rounded.DirectionsBoat
 import androidx.compose.material.icons.rounded.Flight
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Train
@@ -25,6 +26,7 @@ object ModeStyle {
         TransportMode.Car -> Color(0xFFFF9F43)
         TransportMode.Train -> Color(0xFFFF6FB5)
         TransportMode.Flight -> Color(0xFF3FD9C8)
+        TransportMode.Ship -> Color(0xFF5B6CFF)
         TransportMode.Unknown -> Color(0xFF8B8B90)
     }
 
@@ -36,6 +38,7 @@ object ModeStyle {
         TransportMode.Car -> Icons.Rounded.DirectionsCar
         TransportMode.Train -> Icons.Rounded.Train
         TransportMode.Flight -> Icons.Rounded.Flight
+        TransportMode.Ship -> Icons.Rounded.DirectionsBoat
         TransportMode.Unknown -> Icons.Rounded.MoreHoriz
     }
 }

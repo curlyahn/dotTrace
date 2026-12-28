@@ -12,6 +12,7 @@ enum class TransportMode(val label: String) {
     Car("자가용"),
     Train("기차"),
     Flight("비행기"),
+    Ship("배"),
     Unknown("이동"),
 }
 
