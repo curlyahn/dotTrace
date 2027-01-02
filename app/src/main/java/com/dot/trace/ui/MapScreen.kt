@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -90,6 +91,7 @@ import com.dot.trace.trips.TransportMode
 import com.dot.trace.ui.theme.Dot
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
+import kotlin.math.roundToInt
 import java.time.Instant
 import java.time.LocalDate
 import androidx.activity.result.contract.ActivityResultContracts
@@ -117,10 +119,16 @@ fun MapScreen(
     val date by vm.date.collectAsStateWithLifecycle()
     val day by vm.day.collectAsStateWithLifecycle()
     // 날짜를 막 바꿨을 때 이전 날짜의 목록이 잠깐 보이지 않도록
-    val points = if (day.date == date) day.points else emptyList()
+    // 여행 묶어 보기: 여행 기간 안의 날짜에서 '여행'을 고르면 여행 전체를 한 번에 본다
+    val tripRange by vm.tripRange.collectAsStateWithLifecycle()
+    val tripView by vm.tripView.collectAsStateWithLifecycle()
+    val tripSum by vm.tripSummary.collectAsStateWithLifecycle()
+    val trip = tripSum?.takeIf { tripView && it.range == tripRange }
+    var renamingTrip by remember { mutableStateOf(false) }
+    val points = trip?.points ?: if (day.date == date) day.points else emptyList()
     val latest by vm.latest.collectAsStateWithLifecycle()
     val tripsState by vm.trips.collectAsStateWithLifecycle()
-    val segments = if (tripsState.date == date) tripsState.segments else emptyList()
+    val segments = trip?.segments ?: if (tripsState.date == date) tripsState.segments else emptyList()
     val moves = remember(segments) { segments.filter { !it.stay } }
     val stays = remember(segments) { segments.filter { it.stay } }
     var selectedStay by remember { mutableStateOf<Segment?>(null) }
@@ -219,7 +227,7 @@ fun MapScreen(
     var showPicker by remember { mutableStateOf(false) }
     var showPoints by remember { mutableStateOf(false) }
     var mapLoaded by remember { mutableStateOf(false) }
-    var fittedFor by remember { mutableStateOf<LocalDate?>(null) }
+    var fittedFor by remember { mutableStateOf<Any?>(null) }
     // 아래 카드: 쓸어 내리면 작게, 쓸어 올리면 원래 크기
     var cardCollapsed by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val panelAlpha = settings.panelAlpha
@@ -263,14 +271,15 @@ fun MapScreen(
         if (mapLoaded && me == null) locate(moveCamera = points.isEmpty() && date == vm.today)
     }
 
-    LaunchedEffect(mapLoaded, day.date, points.isNotEmpty()) {
-        if (!mapLoaded || day.date != date || fittedFor == date) return@LaunchedEffect
+    LaunchedEffect(mapLoaded, day.date, points.isNotEmpty(), trip?.range) {
+        val fitKey: Any = trip?.range ?: date
+        if (!mapLoaded || day.date != date || fittedFor == fitKey) return@LaunchedEffect
         if (points.isEmpty()) {
             latest?.let { controller.focus(it) }
             return@LaunchedEffect
         }
         controller.fit(points)
-        fittedFor = date
+        fittedFor = fitKey
     }
 
     Box(Modifier.fillMaxSize().background(Dot.Ink)) {
@@ -292,8 +301,8 @@ fun MapScreen(
             styleName = settings.mapStyle,
             places = places,
             parkings = run {
-                val from = date.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-                val to = date.plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                val from = (trip?.range?.start ?: date).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                val to = (trip?.range?.end ?: date).plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
                 val day = parkings.filter { it.parkedAt in from until to }
                 (if (date == LocalDate.now()) day + listOfNotNull(currentParking) else day).distinctBy { it.id }
             },
@@ -331,6 +340,7 @@ fun MapScreen(
                 onPrev = { vm.shiftDate(-1) },
                 onNext = { vm.shiftDate(1) },
                 onPick = { showPicker = true },
+                tripLabel = trip?.range?.let { "${it.start.monthValue}/${it.start.dayOfMonth} – ${it.end.monthValue}/${it.end.dayOfMonth}" },
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(10.dp))
@@ -341,6 +351,10 @@ fun MapScreen(
             RoundIconButton(onClick = onOpenSettings) {
                 Icon(Icons.Rounded.Settings, contentDescription = "설정", tint = Dot.Text)
             }
+        }
+        if (tripRange != null) {
+            Spacer(Modifier.height(8.dp))
+            TripToggle(tripView) { vm.setTripView(it) }
         }
         boarding?.let { bd ->
             Spacer(Modifier.height(10.dp))
@@ -485,7 +499,9 @@ fun MapScreen(
             ) else StatusCard(
                 status = status,
                 pointCount = points.size,
-                distanceKm = distanceKm,
+                distanceKm = trip?.let { it.totalDistanceM / 1000.0 } ?: distanceKm,
+                tripHeader = trip,
+                onRenameTrip = { renamingTrip = true },
                 selected = selected,
                 onClearSelected = { selected = null },
                 trips = moves,
@@ -528,7 +544,8 @@ fun MapScreen(
             modifier = Modifier.align(Alignment.BottomCenter).fillMaxSize(),
         ) {
             TimelinePanel(
-                title = date.format(java.time.format.DateTimeFormatter.ofPattern("M월 d일 (E)", Locale.KOREA)),
+                title = trip?.name ?: date.format(java.time.format.DateTimeFormatter.ofPattern("M월 d일 (E)", Locale.KOREA)),
+                withDate = trip != null,
                 segments = segments,
                 onClose = { showTimeline = false },
                 onPick = { seg ->
@@ -546,8 +563,8 @@ fun MapScreen(
                 },
                 onEdit = { editing = it },
                 parkings = parkings,
-                dayFrom = date.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(),
-                dayTo = date.plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(),
+                dayFrom = (trip?.range?.start ?: date).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(),
+                dayTo = (trip?.range?.end ?: date).plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(),
                 onPickParking = { pk ->
                     showTimeline = false
                     vm.selectParking(pk.id)
@@ -575,6 +592,13 @@ fun MapScreen(
                 editing = null
                 selectedTrip = null
             }
+        }
+    }
+
+    if (renamingTrip && trip != null) {
+        TripNameDialog(trip.name, onDismiss = { renamingTrip = false }) { n ->
+            vm.renameTrip(trip.range, n)
+            renamingTrip = false
         }
     }
 
@@ -653,6 +677,8 @@ private fun DatePill(
     onNext: () -> Unit,
     onPick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 여행으로 묶어 볼 때는 날짜 대신 '12/24 – 1/2' 같은 기간을 보여 준다 */
+    tripLabel: String? = null,
 ) {
     val fmt = remember { DateTimeFormatter.ofPattern("M월 d일 (E)", Locale.KOREAN) }
     // 오늘이면 요일 대신 '오늘' 표시 → 버튼이 셋이라 좁아진 막대에서도 한 줄에 들어가게
@@ -674,16 +700,16 @@ private fun DatePill(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    date.format(if (isToday) todayFmt else fmt),
+                    tripLabel ?: date.format(if (isToday) todayFmt else fmt),
                     style = MaterialTheme.typography.labelLarge,
                     color = Dot.Text,
                     maxLines = 1,
                     softWrap = false,
                 )
-                if (isToday) {
+                if (tripLabel != null || isToday) {
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        "오늘",
+                        if (tripLabel != null) "여행" else "오늘",
                         style = MaterialTheme.typography.labelSmall,
                         color = Dot.OnLime,
                         maxLines = 1,
@@ -764,6 +790,8 @@ private fun StatusCard(
     onBoard: (PointEntity) -> Unit = {},
     onAlight: (PointEntity) -> Unit = {},
     alpha: Float = 0.96f,
+    tripHeader: com.dot.trace.trips.TripSummary? = null,
+    onRenameTrip: () -> Unit = {},
 ) {
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.KOREA) }
     val secFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.KOREA) }
@@ -839,6 +867,10 @@ private fun StatusCard(
             }
             if (!collapsed) {
             Spacer(Modifier.height(14.dp))
+            tripHeader?.let { th ->
+                TripHeader(th, onRenameTrip)
+                Spacer(Modifier.height(12.dp))
+            }
 
             if (selectedStay != null && selected == null) {
                 // 지도에서 머문 곳 원을 눌렀을 때
@@ -960,20 +992,26 @@ private fun StatusCard(
                         shape = RoundedCornerShape(50),
                         color = Dot.Surface2,
                         border = androidx.compose.foundation.BorderStroke(1.dp, Dot.Lime.copy(alpha = 0.5f)),
-                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
                     ) {
-                        Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(ModeStyle.icon(t.mode), null, tint = ModeStyle.color(t.mode), modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(
-                                "${t.mode.label} · ${"%.1f".format(Locale.US, t.distanceM / 1000)}km · " +
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "${t.mode.label} · ${"%.1f".format(Locale.US, t.distanceM / 1000)}km · 평균 ${avgSpeedText(t)}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Dot.Text,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
                                     "${timeFmt.format(Date(t.start))}–${timeFmt.format(Date(t.end))}",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = Dot.Text,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Dot.Muted,
+                                    maxLines = 1,
+                                )
+                            }
                             Text("수단 바꾸기", style = MaterialTheme.typography.labelLarge, color = Dot.Lime)
                         }
                     }
@@ -1018,6 +1056,76 @@ private fun StatusCard(
             }
         }
     }
+}
+
+/** 하루 ↔ 여행 전환 */
+@Composable
+private fun TripToggle(tripView: Boolean, onChange: (Boolean) -> Unit) {
+    Surface(shape = RoundedCornerShape(50), color = Dot.Surface.copy(alpha = 0.94f), shadowElevation = 6.dp) {
+        Row(Modifier.padding(3.dp)) {
+            listOf(false to "하루", true to "여행").forEach { (on, label) ->
+                val sel = tripView == on
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (sel) Dot.OnLime else Dot.Muted,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clip(RoundedCornerShape(50))
+                        .background(if (sel) Dot.Lime else Color.Transparent)
+                        .clickable { onChange(on) }
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+            }
+        }
+    }
+}
+
+private fun kmText(m: Double): String {
+    val km = m / 1000.0
+    return if (km >= 100) "%,.0f km".format(Locale.US, km) else "%.1f km".format(Locale.US, km)
+}
+
+/** 여행 이름·기간과 수단별 거리. 날짜를 넘긴 이동은 한 번만 더한 값이다 */
+@Composable
+private fun TripHeader(t: com.dot.trace.trips.TripSummary, onRename: () -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                t.name, style = MaterialTheme.typography.titleMedium, color = Dot.Text,
+                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text("${t.range.days}일", style = MaterialTheme.typography.bodySmall, color = Dot.Muted)
+            Spacer(Modifier.weight(1f))
+            Text(
+                "이름 고치기", style = MaterialTheme.typography.labelLarge, color = Dot.Lime,
+                modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onRename).padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        t.modes.forEach { m ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(ModeStyle.color(m.mode)))
+                Spacer(Modifier.width(10.dp))
+                Text(m.mode.label, style = MaterialTheme.typography.bodyMedium, color = Dot.Text, modifier = Modifier.weight(1f))
+                Text(kmText(m.distanceM), style = MaterialTheme.typography.bodyMedium, color = Dot.Muted)
+            }
+        }
+        Text(
+            "날짜를 넘긴 이동은 한 번만 더해요" + if (t.gaps > 0) " · 기록이 끊긴 구간 ${t.gaps}곳은 직선으로 이어 거리에 넣어요" else "",
+            style = MaterialTheme.typography.bodySmall, color = Dot.Faint,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
+}
+
+/** 한 이동 구간의 평균 속도: 거리 ÷ 이동한 시간 (예: 12km/h, 4.3km/h) */
+private fun avgSpeedText(t: Segment): String {
+    val hours = (t.end - t.start) / 3_600_000.0
+    if (hours <= 0) return "-"
+    val kmh = t.distanceM / 1000.0 / hours
+    return if (kmh >= 10) "${kmh.roundToInt()}km/h" else "${"%.1f".format(Locale.US, kmh)}km/h"
 }
 
 /** 하루의 이동을 시간순 칩으로: 아이콘 · 수단 · 시각 · 거리. 탭하면 그 구간만 강조 */

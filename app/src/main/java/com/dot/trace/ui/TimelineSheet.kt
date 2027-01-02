@@ -81,6 +81,8 @@ fun TimelinePanel(
     dayFrom: Long = 0L,
     dayTo: Long = Long.MAX_VALUE,
     onPickParking: (com.dot.trace.data.ParkingEntity) -> Unit = {},
+    /** 여러 날을 한 번에 볼 때는 시각 앞에 날짜를 붙인다 */
+    withDate: Boolean = false,
 ) {
     androidx.activity.compose.BackHandler(onBack = onClose)
     // 승차·하차 이벤트를 이동·머문 곳 사이에 시간순으로 끼워 넣는다
@@ -151,7 +153,7 @@ fun TimelinePanel(
                     }
                 }) { i, r ->
                     when (r) {
-                        is Segment -> TimelineRow(r, first = i == 0, last = i == rows.lastIndex, onClick = { onPick(r) }, onEdit = { onEdit(r) })
+                        is Segment -> TimelineRow(r, first = i == 0, last = i == rows.lastIndex, onClick = { onPick(r) }, onEdit = { onEdit(r) }, withDate = withDate)
                         is Triple<*, *, *> -> {
                             val pk = r.third as com.dot.trace.data.ParkingEntity
                             ParkingEventRow(pk, alight = r.second as Boolean, time = r.first as Long, onClick = { onPickParking(pk) })
@@ -183,8 +185,8 @@ private fun SummaryTile(label: String, value: String, modifier: Modifier = Modif
 }
 
 @Composable
-private fun TimelineRow(s: Segment, first: Boolean, last: Boolean, onClick: () -> Unit, onEdit: () -> Unit) {
-    val fmt = remember { SimpleDateFormat("HH:mm", Locale.KOREA) }
+private fun TimelineRow(s: Segment, first: Boolean, last: Boolean, onClick: () -> Unit, onEdit: () -> Unit, withDate: Boolean = false) {
+    val fmt = remember(withDate) { SimpleDateFormat(if (withDate) "M/d HH:mm" else "HH:mm", Locale.KOREA) }
     val color = if (s.stay) (if (s.placeKind != null) Dot.Lime else Dot.Text) else ModeStyle.color(s.mode)
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 20.dp, end = 8.dp),
@@ -286,6 +288,29 @@ fun StayEditDialog(seg: Segment, onDismiss: () -> Unit, onSave: (name: String, r
             }
         },
         confirmButton = { TextButton(onClick = { onSave(name, rememberIt) }) { Text("저장") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("취소") } },
+        containerColor = Dot.Surface,
+    )
+}
+
+/** 여행 이름 고치기 */
+@Composable
+fun TripNameDialog(current: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var name by remember { mutableStateOf(current) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("여행 이름") },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it.take(30) },
+                label = { Text("예: 서유럽 여행") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Dot.Lime, focusedLabelColor = Dot.Lime, cursorColor = Dot.Lime),
+            )
+        },
+        confirmButton = { TextButton(onClick = { onSave(name) }) { Text("저장") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("취소") } },
         containerColor = Dot.Surface,
     )

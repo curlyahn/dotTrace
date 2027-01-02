@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -101,6 +102,13 @@ class Prefs(context: Context) {
     /** 한 번만 하는 작업을 했는지 */
     suspend fun flag(name: String): Boolean = ds.data.first()[booleanPreferencesKey("flag_$name")] ?: false
     suspend fun setFlag(name: String) { ds.edit { it[booleanPreferencesKey("flag_$name")] = true } }
+
+    /** 여행 이름 (여행 시작일로 구분). 없으면 null */
+    suspend fun tripName(key: String): String? = ds.data.first()[stringPreferencesKey("trip_name_$key")]
+    suspend fun setTripName(key: String, name: String) = ds.edit {
+        val k = stringPreferencesKey("trip_name_$key")
+        if (name.isBlank()) it.remove(k) else it[k] = name.trim()
+    }
 
     suspend fun setPanelAlpha(a: Float) = ds.edit { it[K.panelAlpha] = a.coerceIn(Settings.MIN_PANEL_ALPHA, 1f) }
 

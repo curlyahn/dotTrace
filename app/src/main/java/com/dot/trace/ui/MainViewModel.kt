@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -444,6 +445,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.Eagerly, Settings())
 
     val status: StateFlow<TrackerStatus> = Tracker.status
+
+    // ── 여행 묶어 보기 ──
+
+    private val _tripView = MutableStateFlow(false)
+    /** '여행'으로 묶어 보는 중인지 (여행 기간 안의 날짜일 때만 실제로 적용된다) */
+    val tripView: StateFlow<Boolean> = _tripView
+    fun setTripView(on: Boolean) { _tripView.value = on }
+
+    private val nameTick = MutableStateFlow(0)
+
+    /** 선택한 날짜가 속한 여행 기간 (집을 등록했고, 집에서 멀리 간 날이 이어질 때). 아니면 null */
+    val tripRange: StateFlow<com.dot.trace.trips.TripRange?> = kotlinx.coroutines.flow.combine(_date, app.db.places().observeAll()) { d, ps -> d to ps.firstOrNull { it.kind == PlaceEntity.HOME } }
+        .mapLatest { (d, home) ->
+            if (home == null) null
+            else runCatching { com.dot.trace.trips.TripBuilder.rangeAround(app.db, zone, d, today, home) }.getOrNull()
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** 여행으로 묶어 본 결과 (여행 보기를 켰을 때만) */
+    val tripSummary: StateFlow<com.dot.trace.trips.TripSummary?> = kotlinx.coroutines.flow.combine(tripRange, _tripView, nameTick) { r, on, _ -> r.takeIf { on } }
+        .mapLatest { r ->
+            if (r == null) null
+            else runCatching {
+                val name = app.prefs.tripName(r.key)
+                    ?: "${r.start.monthValue}/${r.start.dayOfMonth} – ${r.end.monthValue}/${r.end.dayOfMonth} 여행"
+                com.dot.trace.trips.TripBuilder.summarize(app.db, zone, r, name)
+            }.getOrNull()
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun renameTrip(range: com.dot.trace.trips.TripRange, name: String) = viewModelScope.launch {
+        app.prefs.setTripName(range.key, name)
+        nameTick.value++
+    }
 
     fun selectDate(d: LocalDate) {
         _date.value = if (d.isAfter(today)) today else d
