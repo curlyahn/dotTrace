@@ -61,6 +61,7 @@ import com.dot.trace.trips.Segment
 import com.dot.trace.trips.TransportMode
 import com.dot.trace.ui.theme.Dot
 import java.text.SimpleDateFormat
+import kotlin.math.roundToInt
 import java.util.Date
 import java.util.Locale
 
@@ -293,6 +294,33 @@ fun StayEditDialog(seg: Segment, onDismiss: () -> Unit, onSave: (name: String, r
     )
 }
 
+/** 한 이동 구간의 평균 속도: 거리 ÷ 이동한 시간 (예: 71km/h, 4.3km/h) */
+fun avgSpeedText(t: Segment): String {
+    val hours = (t.end - t.start) / 3_600_000.0
+    if (hours <= 0) return "-"
+    val kmh = t.distanceM / 1000.0 / hours
+    return if (kmh >= 10) "${kmh.roundToInt()}km/h" else "${"%.1f".format(Locale.US, kmh)}km/h"
+}
+
+/** 이동 구간 정보: 시각 · 걸린 시간 · 평균 속도 (지도 카드와 수단 고치기 창에서 함께 쓴다) */
+@Composable
+fun SegmentStats(s: Segment, modifier: Modifier = Modifier) {
+    val fmt = remember { SimpleDateFormat("HH:mm", Locale.KOREA) }
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        StatCell("시간", "${fmt.format(Date(s.start))}–${fmt.format(Date(s.end))}", Modifier.weight(1.35f))
+        StatCell("걸린 시간", durationText(s.durationMs), Modifier.weight(1f))
+        StatCell("평균 속도", avgSpeedText(s), Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun StatCell(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = Dot.Muted)
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = Dot.Text)
+    }
+}
+
 /** 여행 이름 고치기 */
 @Composable
 fun TripNameDialog(current: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
@@ -332,6 +360,13 @@ fun MoveEditDialog(
         title = { Text("이동 수단") },
         text = {
             Column {
+                Text(
+                    "${seg.mode.label} · ${"%.1f".format(Locale.US, seg.distanceM / 1000)}km",
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Dot.Text,
+                )
+                Spacer(Modifier.height(8.dp))
+                SegmentStats(seg)
+                Spacer(Modifier.height(16.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     TransportMode.entries.filter { it != TransportMode.Unknown }.forEach { m ->
                         val on = m == mode

@@ -91,7 +91,6 @@ import com.dot.trace.trips.TransportMode
 import com.dot.trace.ui.theme.Dot
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
-import kotlin.math.roundToInt
 import java.time.Instant
 import java.time.LocalDate
 import androidx.activity.result.contract.ActivityResultContracts
@@ -989,30 +988,31 @@ private fun StatusCard(
                     Spacer(Modifier.height(10.dp))
                     Surface(
                         onClick = { onEditTrip(t) },
-                        shape = RoundedCornerShape(50),
+                        shape = RoundedCornerShape(20.dp),
                         color = Dot.Surface2,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Dot.Lime.copy(alpha = 0.5f)),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, ModeStyle.color(t.mode).copy(alpha = 0.7f)),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(ModeStyle.icon(t.mode), null, tint = ModeStyle.color(t.mode), modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Column(Modifier.weight(1f)) {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(ModeStyle.icon(t.mode), null, tint = ModeStyle.color(t.mode), modifier = Modifier.size(22.dp))
+                                Spacer(Modifier.width(10.dp))
                                 Text(
-                                    "${t.mode.label} · ${"%.1f".format(Locale.US, t.distanceM / 1000)}km · 평균 ${avgSpeedText(t)}",
-                                    style = MaterialTheme.typography.labelLarge,
+                                    "${t.mode.label} · ${"%.1f".format(Locale.US, t.distanceM / 1000)}km",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
                                     color = Dot.Text,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
                                 Text(
-                                    "${timeFmt.format(Date(t.start))}–${timeFmt.format(Date(t.end))}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Dot.Muted,
-                                    maxLines = 1,
+                                    "수단 바꾸기",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Dot.OnLime,
+                                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Dot.Lime).padding(horizontal = 12.dp, vertical = 6.dp),
                                 )
                             }
-                            Text("수단 바꾸기", style = MaterialTheme.typography.labelLarge, color = Dot.Lime)
+                            Spacer(Modifier.height(10.dp))
+                            SegmentStats(t)
                         }
                     }
                 }
@@ -1118,14 +1118,6 @@ private fun TripHeader(t: com.dot.trace.trips.TripSummary, onRename: () -> Unit)
             modifier = Modifier.padding(top = 4.dp),
         )
     }
-}
-
-/** 한 이동 구간의 평균 속도: 거리 ÷ 이동한 시간 (예: 12km/h, 4.3km/h) */
-private fun avgSpeedText(t: Segment): String {
-    val hours = (t.end - t.start) / 3_600_000.0
-    if (hours <= 0) return "-"
-    val kmh = t.distanceM / 1000.0 / hours
-    return if (kmh >= 10) "${kmh.roundToInt()}km/h" else "${"%.1f".format(Locale.US, kmh)}km/h"
 }
 
 /** 하루의 이동을 시간순 칩으로: 아이콘 · 수단 · 시각 · 거리. 탭하면 그 구간만 강조 */
